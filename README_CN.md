@@ -49,3 +49,22 @@ python scripts/seed_demo_data.py
 - SQLAlchemy 模型：`minibroker/database/models.py`；CRUD：`minibroker/database/crud/`。
 - Pydantic 模型：`minibroker/core/models/`。
 - 日志配置：`minibroker/utils/logger.py`。
+
+```markdown
+迷你券商“交易+风控+对账”系统
+
+* 下单接口（买/卖、限价/市价）
+* 撮合/成交（简单撮合即可）
+* 账户与持仓（现金、股票、冻结金额）
+* 风控规则（最大持仓、最大下单量、日内亏损限制等）
+* 日终对账（生成交易流水、资金流水、持仓快照；校验一致性）
+* 输出：API文档 + 单元测试 + 简短技术设计文档
+
+技术栈建议：
+
+* Python + FastAPI（接口）
+* SQLite/PostgreSQL（存储）
+* Docker（加分项，但可后置）
+
+> 看见“风控+对账+流水”会立刻知道理解金融系统，而不是只会写CRUD。
+```
