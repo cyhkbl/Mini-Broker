@@ -1,13 +1,14 @@
 """API router setup."""
 from fastapi import APIRouter
 
-from minibroker.api.routes import account, auth, fix, ops, risk, trade
+from minibroker.api.routes import account, auth, fix, market, ops, risk, trade
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(trade.router, prefix="/trade", tags=["trade"])
 api_router.include_router(account.router, prefix="/account", tags=["account"])
 api_router.include_router(risk.router, prefix="/risk", tags=["risk"])
+api_router.include_router(market.router, prefix="/market", tags=["market"])
 api_router.include_router(fix.router, prefix="/fix", tags=["fix"])
 api_router.include_router(ops.router, tags=["ops"])
 

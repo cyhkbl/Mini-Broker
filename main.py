@@ -37,6 +37,17 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.add_middleware(TraceIDMiddleware)
     app.include_router(api_router)
+
+    @app.on_event("startup")
+    def start_market_feed():
+        from minibroker.api.routes.market import market_data
+        market_data.start_mock_feed(["AAPL", "MSFT", "GOOG", "AMZN", "TSLA"])
+
+    @app.on_event("shutdown")
+    def stop_market_feed():
+        from minibroker.api.routes.market import market_data
+        market_data.stop_mock_feed()
+
     return app
 
 
