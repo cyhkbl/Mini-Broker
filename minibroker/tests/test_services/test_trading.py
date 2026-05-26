@@ -73,3 +73,44 @@ def test_order_submission_and_execution(db_session: Session):
     # Executions persisted for both sides
     all_execs = service.list_executions(db_session)
     assert len(all_execs) == 2
+
+
+def test_cancel_removes_order_from_book(db_session: Session):
+    """Cancelled orders must not be matched (ghost order bug regression)."""
+
+    matching_engine = MatchingEngine()
+    service = TradingService(matching_engine=matching_engine)
+
+    seller = crud.create_account(db_session, account_id="seller-2", name="Seller Two")
+    buyer = crud.create_account(db_session, account_id="buyer-2", name="Buyer Two")
+
+    # Rest a sell order
+    sell_payload = OrderCreate(
+        account_id=seller.account_id,
+        symbol="XYZ",
+        side=OrderSide.SELL,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("100"),
+        price=Decimal("10"),
+    )
+    sell_order, _ = service.submit_order(db_session, sell_payload)
+    assert sell_order.status == OrderStatus.PENDING.value
+
+    # Cancel the sell order
+    cancelled = service.cancel_order(db_session, sell_order.order_id)
+    assert cancelled.status == OrderStatus.CANCELLED.value
+
+    # Submit a buy order that would have crossed the cancelled sell
+    buy_payload = OrderCreate(
+        account_id=buyer.account_id,
+        symbol="XYZ",
+        side=OrderSide.BUY,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("50"),
+        price=Decimal("11"),
+    )
+    buy_order, buy_execs = service.submit_order(db_session, buy_payload)
+
+    # Should NOT match — the sell was cancelled
+    assert buy_execs == []
+    assert buy_order.status == OrderStatus.PENDING.value

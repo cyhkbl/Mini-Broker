@@ -79,6 +79,7 @@ class TradingService:
             raise BrokerError(f"order {order_id} cannot be cancelled", status_code=400)
 
         order = crud.update_order(db, order=order, status=OrderStatus.CANCELLED.value)
+        self.matching_engine.cancel_order(order_id)
         return order
 
     def list_orders(

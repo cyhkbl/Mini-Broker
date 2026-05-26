@@ -96,6 +96,20 @@ class _SideBook:
             self._remove_level(best_price)
         return order
 
+    def remove_by_id(self, order_id: str, price: Decimal) -> bool:
+        """Remove an order by ID at the given price level. Returns True if found."""
+
+        queue = self.levels.get(price)
+        if not queue:
+            return False
+        for i, order in enumerate(queue):
+            if order.order_id == order_id:
+                del queue[i]
+                if not queue:
+                    self._remove_level(price)
+                return True
+        return False
+
     def _remove_level(self, price: Decimal) -> None:
         """Remove an empty price level."""
 
@@ -143,12 +157,20 @@ class OrderBook:
 
         return self.asks.pop_best()
 
+    def cancel(self, order_id: str, side: OrderSide, price: Decimal) -> bool:
+        """Cancel a resting order. Returns True if found and removed."""
+
+        book = self.bids if side == OrderSide.BUY else self.asks
+        return book.remove_by_id(order_id, price)
+
 
 class MatchingEngine:
     """Simple in-memory matching engine suitable for unit tests and service integration."""
 
     def __init__(self) -> None:
         self.books: Dict[str, OrderBook] = {}
+        # order_id → (symbol, side, price) for fast cancel lookup
+        self._locations: Dict[str, Tuple[str, OrderSide, Decimal]] = {}
 
     def _book_for(self, symbol: str) -> OrderBook:
         return self.books.setdefault(symbol, OrderBook(symbol))
@@ -223,6 +245,7 @@ class MatchingEngine:
                 received_at=now,
             )
             book.add_order(resting_order)
+            self._locations[order_id] = (symbol, side, resting_order.price)
 
         logger.debug(
             "Matched order %s side=%s qty=%s remaining=%s executions=%d",
@@ -233,3 +256,13 @@ class MatchingEngine:
             len(executions),
         )
         return MatchingResult(executions=executions, resting_order=resting_order)
+
+    def cancel_order(self, order_id: str) -> bool:
+        """Cancel a resting order by ID. Returns True if found and removed."""
+
+        loc = self._locations.pop(order_id, None)
+        if not loc:
+            return False
+        symbol, side, price = loc
+        book = self._book_for(symbol)
+        return book.cancel(order_id, side, price)
