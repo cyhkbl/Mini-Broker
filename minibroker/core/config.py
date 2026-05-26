@@ -1,21 +1,21 @@
 """Application configuration and settings management."""
 from functools import lru_cache
 
-from pydantic import Field
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Settings loaded from environment or defaults."""
+    """Settings loaded from environment or defaults.
+
+    Field names map to env vars in SCREAMING_CASE (e.g. database_url -> DATABASE_URL).
+    """
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Mini Broker"
     version: str = "0.1.0"
-    database_url: str = Field(default="sqlite:///./minibroker.db", env="DATABASE_URL")
-    environment: str = Field(default="development", env="ENVIRONMENT")
-
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
+    database_url: str = "sqlite:///./minibroker.db"
+    environment: str = "development"
 
 
 @lru_cache()

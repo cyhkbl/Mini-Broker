@@ -5,17 +5,18 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from minibroker.database import crud, models
 from minibroker.database.session import get_db_session
-from minibroker.main import app
+from main import app
 
 
 @pytest.fixture()
 def client_with_db():
     """Provide a FastAPI TestClient backed by an in-memory SQLite DB."""
 
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, future=True)
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, future=True, poolclass=StaticPool)
     models.Base.metadata.create_all(engine)
     TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
 
@@ -76,11 +77,11 @@ def test_trade_order_flow(client_with_db):
     assert Decimal(buy_body["executions"][0]["price"]) == Decimal("10")
     assert Decimal(buy_body["executions"][0]["quantity"]) == Decimal("30")
 
-    # Buyer should see one execution via API
+    # Each side gets one execution; buyer sees only their side
     exec_resp = client.get("/api/v1/trade/executions", params={"account_id": "buyer-1"})
     assert exec_resp.status_code == 200
     execs = exec_resp.json()["executions"]
-    assert len(execs) == 2  # both sides persisted
+    assert len(execs) == 1
 
     # Buyer positions should reflect filled quantity
     pos_resp = client.get("/api/v1/account/positions", params={"account_id": "buyer-1"})

@@ -6,7 +6,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class OrderSide(str, Enum):
@@ -42,8 +42,6 @@ class TimeInForce(str, Enum):
 class OrderCreate(BaseModel):
     """Payload to submit a new order."""
 
-    model_config = ConfigDict(use_enum_values=True)
-
     account_id: str = Field(..., min_length=1, max_length=32)
     symbol: str = Field(..., min_length=1, max_length=16)
     side: OrderSide
@@ -53,18 +51,15 @@ class OrderCreate(BaseModel):
     time_in_force: TimeInForce = TimeInForce.DAY
     valid_until: Optional[datetime] = None
 
-    @field_validator("price")
-    @classmethod
-    def price_required_for_limit(cls, value: Optional[Decimal], values: dict) -> Optional[Decimal]:
+    @model_validator(mode="after")
+    def price_required_for_limit(self) -> "OrderCreate":
         """Require price for limit orders; forbid price for market orders."""
-        order_type = values.get("order_type")
-        if isinstance(order_type, OrderType):
-            order_type = order_type.value
-        if order_type == OrderType.LIMIT.value and value is None:
+        order_type = self.order_type.value if isinstance(self.order_type, OrderType) else self.order_type
+        if order_type == OrderType.LIMIT.value and self.price is None:
             raise ValueError("price is required for limit orders")
-        if order_type == OrderType.MARKET.value and value is not None:
+        if order_type == OrderType.MARKET.value and self.price is not None:
             raise ValueError("price must be omitted for market orders")
-        return value
+        return self
 
 
 class OrderSummary(BaseModel):
@@ -85,6 +80,28 @@ class OrderSummary(BaseModel):
     average_price: Optional[Decimal] = None
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_orm(cls, data):
+        # Resolve account FK to public code; ORM model has int account_id, schema expects string.
+        if isinstance(data, dict) or not hasattr(data, "account"):
+            return data
+        return {
+            "order_id": data.order_id,
+            "account_id": data.account.account_id,
+            "symbol": data.symbol,
+            "side": data.side,
+            "order_type": data.order_type,
+            "quantity": data.quantity,
+            "filled_quantity": data.filled_quantity,
+            "status": data.status,
+            "time_in_force": data.time_in_force,
+            "price": data.price,
+            "average_price": getattr(data, "average_price", None),
+            "created_at": data.created_at,
+            "updated_at": data.updated_at,
+        }
 
 
 class OrderCancelResponse(BaseModel):
@@ -108,6 +125,22 @@ class Execution(BaseModel):
     quantity: Decimal = Field(..., gt=0)
     price: Decimal = Field(..., gt=0)
     executed_at: datetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_orm(cls, data):
+        if isinstance(data, dict) or not hasattr(data, "order"):
+            return data
+        return {
+            "execution_id": data.execution_id,
+            "order_id": data.order.order_id,
+            "account_id": data.account.account_id,
+            "symbol": data.symbol,
+            "side": data.side,
+            "quantity": data.quantity,
+            "price": data.price,
+            "executed_at": data.executed_at,
+        }
 
 
 class OrderListResponse(BaseModel):

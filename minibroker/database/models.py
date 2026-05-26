@@ -2,7 +2,7 @@
 """SQLAlchemy models for the mini broker domain."""
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -17,6 +17,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    Time,
     UniqueConstraint,
 )
 from sqlalchemy.orm import declarative_base, relationship
@@ -157,8 +158,8 @@ class RiskRule(Base):
     daily_loss_limit_pct = Column(Numeric(8, 4), nullable=True)
     daily_trade_count_limit = Column(Integer, nullable=True)
     price_deviation_limit = Column(Numeric(8, 4), nullable=True)
-    trading_start_time = Column(time, nullable=True)
-    trading_end_time = Column(time, nullable=True)
+    trading_start_time = Column(Time, nullable=True)
+    trading_end_time = Column(Time, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 

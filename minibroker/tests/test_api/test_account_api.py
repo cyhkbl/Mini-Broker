@@ -5,17 +5,18 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from minibroker.database import crud, models
 from minibroker.database.session import get_db_session
-from minibroker.main import app
+from main import app
 
 
 @pytest.fixture()
 def client_with_db():
     """Provide a FastAPI TestClient backed by an in-memory SQLite DB."""
 
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, future=True)
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, future=True, poolclass=StaticPool)
     models.Base.metadata.create_all(engine)
     TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
 
