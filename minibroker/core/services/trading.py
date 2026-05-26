@@ -146,6 +146,8 @@ class TradingService:
                 details={"execution_count": len(result.executions), "total_fees": str(total_fees)},
             )
 
+        db.commit()
+
         executions_schema = [
             ExecutionSchema.model_validate(e, from_attributes=True) for e in execution_rows if e.order_id == order.id
         ]
@@ -191,6 +193,7 @@ class TradingService:
             status_after=OrderStatus.CANCELLED.value,
             details={"remaining_cancelled": str(remaining)},
         )
+        db.commit()
         return order
 
     def list_orders(

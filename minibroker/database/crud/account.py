@@ -23,7 +23,7 @@ def create_account(db: Session, *, account_id: str, name: str, currency: str = "
         total_equity=Decimal("0"),
     )
     db.add(account)
-    db.commit()
+    db.flush()
     db.refresh(account)
     return account
 
@@ -84,7 +84,7 @@ def create_cash_flow(
         balance_after=balance_after,
     )
     db.add(entry)
-    db.commit()
+    db.flush()
     db.refresh(entry)
     return entry
 

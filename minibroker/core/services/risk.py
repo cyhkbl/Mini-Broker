@@ -103,7 +103,9 @@ class RiskService:
         rule = crud.get_risk_rule(db, rule_key)
         if not rule:
             raise BrokerError("risk rule not found", status_code=404)
-        return crud.update_risk_rule(db, rule=rule, **updates)
+        result = crud.update_risk_rule(db, rule=rule, **updates)
+        db.commit()
+        return result
 
     def record_limit_usage(
         self,

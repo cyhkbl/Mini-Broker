@@ -43,7 +43,7 @@ def create_order(
         filled_quantity=Decimal("0"),
     )
     db.add(order)
-    db.commit()
+    db.flush()
     db.refresh(order)
     return order
 
@@ -101,7 +101,7 @@ def update_order(
     if filled_quantity is not None:
         order.filled_quantity = filled_quantity
     db.add(order)
-    db.commit()
+    db.flush()
     db.refresh(order)
     return order
 
@@ -137,7 +137,7 @@ def create_execution(
         net_amount=net_amount,
     )
     db.add(exec_row)
-    db.commit()
+    db.flush()
     db.refresh(exec_row)
     return exec_row
 

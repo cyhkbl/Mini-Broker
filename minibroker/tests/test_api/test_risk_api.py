@@ -38,6 +38,7 @@ def test_risk_rules_list_and_update(client_with_db):
 
     with SessionLocal() as db:
         crud.create_risk_rule(db, rule_key="daily-count", daily_trade_count_limit=10, description="daily cap")
+        db.commit()
 
     list_resp = client.get("/api/v1/risk/rules")
     assert list_resp.status_code == 200

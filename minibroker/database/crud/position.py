@@ -35,7 +35,7 @@ def ensure_position(db: Session, *, account: models.Account, symbol: str) -> mod
             market_value=Decimal("0"),
         )
         db.add(position)
-        db.commit()
+        db.flush()
         db.refresh(position)
     return position
 

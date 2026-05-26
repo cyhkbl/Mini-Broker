@@ -56,6 +56,7 @@ def test_account_statement(client_with_db):
             average_price=Decimal("10"),
             market_value=Decimal("100"),
         )
+        db.commit()
 
     resp = client.get("/api/v1/account/statement", params={"account_id": "acct-1"})
     assert resp.status_code == 200

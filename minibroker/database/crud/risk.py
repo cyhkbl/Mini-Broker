@@ -44,7 +44,7 @@ def create_risk_rule(
         trading_end_time=trading_end_time,
     )
     db.add(rule)
-    db.commit()
+    db.flush()
     db.refresh(rule)
     return rule
 
@@ -101,7 +101,7 @@ def update_risk_rule(
         if value is not None:
             setattr(rule, attr, value)
     db.add(rule)
-    db.commit()
+    db.flush()
     db.refresh(rule)
     return rule
 
@@ -139,7 +139,7 @@ def upsert_risk_limit_usage(
             usage.used_value = used_value
 
     db.add(usage)
-    db.commit()
+    db.flush()
     db.refresh(usage)
     return usage
 
