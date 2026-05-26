@@ -1,10 +1,10 @@
 """Trading service handling order submission, matching, and persistence."""
 from __future__ import annotations
 
-import logging
 from decimal import Decimal
 from typing import List, Optional, Tuple
 
+import structlog
 from sqlalchemy.orm import Session
 
 from minibroker.core.exceptions import BrokerError
@@ -20,7 +20,7 @@ from minibroker.core.services.fee import FeeService
 from minibroker.core.services.matching import ExecutionRecord, MatchingEngine
 from minibroker.database import crud, models
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 
 class TradingService:
@@ -197,7 +197,7 @@ class TradingService:
         for oid, side in ((exec_record.buy_order_id, OrderSide.BUY), (exec_record.sell_order_id, OrderSide.SELL)):
             order = crud.get_order_by_order_id(db, oid)
             if order is None:
-                logger.warning("execution references missing order %s", oid)
+                logger.warning("execution_references_missing_order", order_id=oid)
                 continue
 
             fees = self.fee_service.calculate(side, exec_record.quantity, exec_record.price)

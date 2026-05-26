@@ -1,18 +1,18 @@
 """Risk management service to evaluate orders against configured rules."""
 from __future__ import annotations
 
-import logging
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 
+import structlog
 from sqlalchemy.orm import Session
 
 from minibroker.core.exceptions import BrokerError
 from minibroker.core.models.trade import OrderCreate, OrderSide
 from minibroker.database import crud, models
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 
 class RiskService:

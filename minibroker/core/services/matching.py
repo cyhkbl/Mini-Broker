@@ -10,7 +10,6 @@ store (e.g. Redis Sorted Sets) via the OrderBookStore protocol.
 from __future__ import annotations
 
 import itertools
-import logging
 import threading
 from abc import ABC, abstractmethod
 from collections import deque
@@ -19,13 +18,14 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Deque, Dict, List, Optional, Protocol, Tuple
 
+import structlog
 from sortedcontainers import SortedList
 
 from minibroker.core.models.trade import OrderSide, OrderType
 
 _seq = itertools.count()
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 
 @dataclass
@@ -294,12 +294,12 @@ class MatchingEngine:
             self._locations[order_id] = (symbol, side, resting_order.price)
 
         logger.debug(
-            "Matched order %s side=%s qty=%s remaining=%s executions=%d",
-            order_id,
-            side,
-            quantity,
-            remaining,
-            len(executions),
+            "order_matched",
+            order_id=order_id,
+            side=str(side),
+            quantity=str(quantity),
+            remaining=str(remaining),
+            execution_count=len(executions),
         )
         return MatchingResult(executions=executions, resting_order=resting_order)
 
