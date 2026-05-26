@@ -41,6 +41,15 @@ class TradingService:
         if not account:
             raise BrokerError(f"account {payload.account_id} not found", status_code=404)
 
+        # Idempotency: return existing order if same cl_ord_id already submitted
+        if payload.cl_ord_id:
+            existing = crud.get_order_by_cl_ord_id(db, account.id, payload.cl_ord_id)
+            if existing:
+                execs = crud.list_executions(db, order=existing)
+                return existing, [
+                    ExecutionSchema.model_validate(e, from_attributes=True) for e in execs
+                ]
+
         qty = Decimal(payload.quantity)
         price = Decimal(payload.price) if payload.price is not None else Decimal("0")
 
@@ -62,6 +71,7 @@ class TradingService:
             price=Decimal(payload.price) if payload.price is not None else None,
             time_in_force=payload.time_in_force.value,
             valid_until=payload.valid_until,
+            cl_ord_id=payload.cl_ord_id,
             status=OrderStatus.PENDING.value,
         )
 

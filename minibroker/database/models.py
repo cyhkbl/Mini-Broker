@@ -80,11 +80,13 @@ class Order(Base):
             "(order_type = 'market' and price IS NULL) or (order_type = 'limit' and price > 0)",
             name="ck_orders_price_valid",
         ),
+        UniqueConstraint("account_id", "cl_ord_id", name="uq_orders_account_cl_ord_id"),
         Index("ix_orders_symbol_status", "symbol", "status"),
     )
 
     id = Column(Integer, primary_key=True)
     order_id = Column(String(36), unique=True, nullable=False, index=True)
+    cl_ord_id = Column(String(64), nullable=True, index=True)
     account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False, index=True)
     symbol = Column(String(16), nullable=False, index=True)
     side = Column(String(4), nullable=False)  # buy/sell

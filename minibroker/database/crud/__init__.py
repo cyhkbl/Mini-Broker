@@ -31,6 +31,7 @@ from .risk import (
 from .trade import (
     create_execution,
     create_order,
+    get_order_by_cl_ord_id,
     get_order_by_order_id,
     list_executions,
     list_orders,
@@ -61,6 +62,7 @@ __all__ = [
     "upsert_risk_limit_usage",
     "list_risk_limit_usage",
     "create_order",
+    "get_order_by_cl_ord_id",
     "get_order_by_order_id",
     "list_orders",
     "update_order",

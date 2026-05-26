@@ -50,6 +50,7 @@ class OrderCreate(BaseModel):
     price: Optional[Decimal] = Field(default=None, gt=0)
     time_in_force: TimeInForce = TimeInForce.DAY
     valid_until: Optional[datetime] = None
+    cl_ord_id: Optional[str] = Field(default=None, max_length=64, description="Client order ID for idempotency")
 
     @model_validator(mode="after")
     def price_required_for_limit(self) -> "OrderCreate":
@@ -68,6 +69,7 @@ class OrderSummary(BaseModel):
     model_config = ConfigDict(use_enum_values=True, from_attributes=True)
 
     order_id: str
+    cl_ord_id: Optional[str] = None
     account_id: str
     symbol: str
     side: OrderSide
@@ -89,6 +91,7 @@ class OrderSummary(BaseModel):
             return data
         return {
             "order_id": data.order_id,
+            "cl_ord_id": data.cl_ord_id,
             "account_id": data.account.account_id,
             "symbol": data.symbol,
             "side": data.side,

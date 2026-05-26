@@ -23,12 +23,14 @@ def create_order(
     time_in_force: str,
     valid_until=None,
     order_id: Optional[str] = None,
+    cl_ord_id: Optional[str] = None,
     status: str = "pending",
 ) -> models.Order:
     """Create a new order row."""
 
     order = models.Order(
         order_id=order_id or generate_id("ord"),
+        cl_ord_id=cl_ord_id,
         account_id=account.id,
         symbol=symbol,
         side=side,
@@ -44,6 +46,16 @@ def create_order(
     db.commit()
     db.refresh(order)
     return order
+
+
+def get_order_by_cl_ord_id(db: Session, account_id: int, cl_ord_id: str) -> Optional[models.Order]:
+    """Fetch an order by account + client order ID for idempotency."""
+
+    stmt = select(models.Order).where(
+        models.Order.account_id == account_id,
+        models.Order.cl_ord_id == cl_ord_id,
+    )
+    return db.scalar(stmt)
 
 
 def get_order_by_order_id(db: Session, order_code: str) -> Optional[models.Order]:
