@@ -16,3 +16,5 @@ known-first-party = ["minibroker"]
 
 [tool.pytest.ini_options]
 testpaths = ["minibroker/tests"]
+markers = ["e2e: end-to-end tests requiring docker-compose"]
+addopts = "--ignore=minibroker/tests/test_e2e -m 'not e2e'"
