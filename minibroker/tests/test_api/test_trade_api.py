@@ -38,10 +38,14 @@ def client_with_db():
 def test_trade_order_flow(client_with_db):
     client, SessionLocal = client_with_db
 
-    # Seed accounts
+    # Seed accounts with balance/positions
     with SessionLocal() as db:
         buyer = crud.create_account(db, account_id="buyer-1", name="Buyer One")
+        crud.update_account_balances(db, account=buyer, available_balance=Decimal("100000"), total_equity=Decimal("100000"))
         seller = crud.create_account(db, account_id="seller-1", name="Seller One")
+        pos = crud.ensure_position(db, account=seller, symbol="AAPL")
+        crud.update_position(db, position=pos, quantity=Decimal("100"), available_quantity=Decimal("100"), average_price=Decimal("5"), market_value=Decimal("500"))
+        db.commit()
 
     # Rest a sell order
     sell_payload = {

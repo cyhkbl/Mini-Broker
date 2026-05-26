@@ -1,14 +1,25 @@
 """CRUD modules."""
 
 from .account import (
+    consume_frozen_balance,
     create_account,
     create_cash_flow,
+    credit_balance,
+    freeze_balance,
     get_account_by_code,
     list_accounts,
     list_cash_flows,
+    release_balance,
     update_account_balances,
 )
-from .position import ensure_position, get_position, update_position
+from .position import (
+    consume_frozen_position,
+    ensure_position,
+    freeze_position,
+    get_position,
+    release_position,
+    update_position,
+)
 from .risk import (
     create_risk_rule,
     get_risk_rule,
@@ -27,14 +38,21 @@ from .trade import (
 )
 
 __all__ = [
+    "consume_frozen_balance",
     "create_account",
     "create_cash_flow",
+    "credit_balance",
+    "freeze_balance",
     "get_account_by_code",
     "list_accounts",
     "list_cash_flows",
+    "release_balance",
     "update_account_balances",
+    "consume_frozen_position",
     "ensure_position",
+    "freeze_position",
     "get_position",
+    "release_position",
     "update_position",
     "create_risk_rule",
     "get_risk_rule",

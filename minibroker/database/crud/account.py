@@ -7,6 +7,7 @@ from typing import List, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from minibroker.core.exceptions import BrokerError
 from minibroker.database import models
 
 
@@ -58,8 +59,7 @@ def update_account_balances(
     if total_equity is not None:
         account.total_equity = total_equity
     db.add(account)
-    db.commit()
-    db.refresh(account)
+    db.flush()
     return account
 
 
@@ -102,3 +102,61 @@ def list_cash_flows(
         .limit(limit)
     )
     return list(db.scalars(stmt).all())
+
+
+# ── Balance freeze / release / consume ──────────────────────────────────
+
+
+def freeze_balance(db: Session, *, account: models.Account, amount: Decimal) -> None:
+    """Move *amount* from available_balance to frozen_balance.
+
+    Raises BrokerError(400) if insufficient available balance.
+    """
+
+    if amount <= 0:
+        return
+    if account.available_balance < amount:
+        raise BrokerError(
+            f"insufficient available balance: have {account.available_balance}, need {amount}",
+            status_code=400,
+        )
+    account.available_balance -= amount
+    account.frozen_balance += amount
+    db.add(account)
+    db.flush()
+
+
+def release_balance(db: Session, *, account: models.Account, amount: Decimal) -> None:
+    """Move *amount* from frozen_balance back to available_balance."""
+
+    if amount <= 0:
+        return
+    account.frozen_balance -= amount
+    account.available_balance += amount
+    db.add(account)
+    db.flush()
+
+
+def consume_frozen_balance(db: Session, *, account: models.Account, amount: Decimal) -> None:
+    """Permanently consume frozen balance (e.g. on order fill).
+
+    Reduces frozen_balance and total_equity.  Does NOT touch available_balance.
+    """
+
+    if amount <= 0:
+        return
+    account.frozen_balance -= amount
+    account.total_equity -= amount
+    db.add(account)
+    db.flush()
+
+
+def credit_balance(db: Session, *, account: models.Account, amount: Decimal) -> None:
+    """Credit available balance and total equity (e.g. seller receives proceeds)."""
+
+    if amount <= 0:
+        return
+    account.available_balance += amount
+    account.total_equity += amount
+    db.add(account)
+    db.flush()

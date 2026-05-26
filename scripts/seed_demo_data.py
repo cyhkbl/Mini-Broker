@@ -16,12 +16,16 @@ def main() -> None:
         buyer = crud.get_account_by_code(db, "buyer-1")
         if not buyer:
             buyer = crud.create_account(db, account_id="buyer-1", name="Buyer One")
-            print("Created account buyer-1")
+            crud.update_account_balances(db, account=buyer, available_balance=Decimal("100000"), total_equity=Decimal("100000"))
+            print("Created account buyer-1 (balance: 100,000)")
 
         seller = crud.get_account_by_code(db, "seller-1")
         if not seller:
             seller = crud.create_account(db, account_id="seller-1", name="Seller One")
-            print("Created account seller-1")
+            for sym in ("AAPL", "MSFT", "GOOG"):
+                pos = crud.ensure_position(db, account=seller, symbol=sym)
+                crud.update_position(db, position=pos, quantity=Decimal("1000"), available_quantity=Decimal("1000"), average_price=Decimal("100"), market_value=Decimal("100000"))
+            print("Created account seller-1 (positions: AAPL/MSFT/GOOG x1000)")
 
         if not crud.get_risk_rule(db, "max-order-qty"):
             crud.create_risk_rule(db, rule_key="max-order-qty", max_order_quantity=Decimal("1000"))

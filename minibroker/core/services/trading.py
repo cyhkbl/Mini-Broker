@@ -29,11 +29,20 @@ class TradingService:
         self.matching_engine = matching_engine or MatchingEngine()
 
     def submit_order(self, db: Session, payload: OrderCreate) -> Tuple[models.Order, List[ExecutionSchema]]:
-        """Validate account, persist order, run matching, and persist executions."""
+        """Validate account, freeze funds/position, match, and settle."""
 
         account = crud.get_account_by_code(db, payload.account_id)
         if not account:
             raise BrokerError(f"account {payload.account_id} not found", status_code=404)
+
+        qty = Decimal(payload.quantity)
+        price = Decimal(payload.price) if payload.price is not None else Decimal("0")
+
+        # --- Phase 1: freeze collateral before entering the matching engine ---
+        if payload.side == OrderSide.BUY:
+            crud.freeze_balance(db, account=account, amount=qty * price)
+        else:
+            crud.freeze_position(db, account=account, symbol=payload.symbol, quantity=qty)
 
         order = crud.create_order(
             db,
@@ -41,27 +50,45 @@ class TradingService:
             symbol=payload.symbol,
             side=payload.side.value,
             order_type=payload.order_type.value,
-            quantity=Decimal(payload.quantity),
+            quantity=qty,
             price=Decimal(payload.price) if payload.price is not None else None,
             time_in_force=payload.time_in_force.value,
             valid_until=payload.valid_until,
             status=OrderStatus.PENDING.value,
         )
 
+        # --- Phase 2: match ---
         result = self.matching_engine.submit_order(
             order_id=order.order_id,
             account_id=payload.account_id,
             symbol=payload.symbol,
             side=OrderSide(payload.side),
             order_type=OrderType(payload.order_type),
-            quantity=Decimal(payload.quantity),
+            quantity=qty,
             price=Decimal(payload.price) if payload.price is not None else None,
             time_in_force=payload.time_in_force.value,
         )
 
+        # --- Phase 3: settle executions ---
         execution_rows: List[models.Execution] = []
         for exec_record in result.executions:
             execution_rows.extend(self._persist_execution_pair(db, exec_record))
+
+        # --- Phase 4: release any remaining frozen amount ---
+        filled_qty = sum(e.quantity for e in result.executions)
+        total_fill_cost = sum(e.quantity * e.price for e in result.executions)
+        unfilled_qty = qty - filled_qty
+
+        if payload.side == OrderSide.BUY:
+            if result.resting_order is None and price > 0:
+                # Release difference between frozen (qty*limit) and consumed (fill_cost)
+                # This covers both unfilled qty and price improvement
+                release_amount = qty * price - total_fill_cost
+                if release_amount > 0:
+                    crud.release_balance(db, account=account, amount=release_amount)
+        else:
+            if result.resting_order is None and unfilled_qty > 0:
+                crud.release_position(db, account=account, symbol=payload.symbol, quantity=unfilled_qty)
 
         db.refresh(order)
         executions_schema = [
@@ -70,13 +97,25 @@ class TradingService:
         return order, executions_schema
 
     def cancel_order(self, db: Session, order_id: str) -> models.Order:
-        """Cancel a live order if not already filled or cancelled."""
+        """Cancel a live order, release frozen collateral, and remove from book."""
 
         order = crud.get_order_by_order_id(db, order_id)
         if not order:
             raise BrokerError(f"order {order_id} not found", status_code=404)
         if order.status in {OrderStatus.FILLED.value, OrderStatus.CANCELLED.value}:
             raise BrokerError(f"order {order_id} cannot be cancelled", status_code=400)
+
+        # Release unfilled frozen amount
+        remaining = Decimal(order.quantity) - Decimal(order.filled_quantity or 0)
+        if remaining > 0:
+            if order.side == OrderSide.BUY.value and order.price:
+                crud.release_balance(
+                    db, account=order.account, amount=remaining * Decimal(order.price)
+                )
+            elif order.side == OrderSide.SELL.value:
+                crud.release_position(
+                    db, account=order.account, symbol=order.symbol, quantity=remaining
+                )
 
         order = crud.update_order(db, order=order, status=OrderStatus.CANCELLED.value)
         self.matching_engine.cancel_order(order_id)
@@ -131,7 +170,7 @@ class TradingService:
 
     # --- internal helpers ---
     def _persist_execution_pair(self, db: Session, exec_record: ExecutionRecord) -> List[models.Execution]:
-        """Persist executions for both sides and update orders/positions."""
+        """Persist executions for both sides and settle cash/positions."""
 
         persisted: List[models.Execution] = []
         for oid, side in ((exec_record.buy_order_id, OrderSide.BUY), (exec_record.sell_order_id, OrderSide.SELL)):
@@ -155,36 +194,32 @@ class TradingService:
     def _apply_fill(
         self, db: Session, order: models.Order, side: OrderSide, quantity: Decimal, price: Decimal
     ) -> None:
-        """Update order state and positions for a fill."""
+        """Update order state, settle frozen collateral, and update positions."""
 
         filled_qty = Decimal(order.filled_quantity or 0) + Decimal(quantity)
         status = OrderStatus.FILLED.value if filled_qty >= order.quantity else OrderStatus.PARTIALLY_FILLED.value
         crud.update_order(db, order=order, filled_quantity=filled_qty, status=status)
 
-        position = crud.ensure_position(db, account=order.account, symbol=order.symbol)
         qty = Decimal(quantity)
         px = Decimal(price)
+        fill_cost = qty * px
 
         if side == OrderSide.BUY:
+            # Buyer: consume frozen cash, receive position
+            crud.consume_frozen_balance(db, account=order.account, amount=fill_cost)
+            position = crud.ensure_position(db, account=order.account, symbol=order.symbol)
             total_cost = position.average_price * position.quantity + px * qty
             new_qty = position.quantity + qty
             avg_price = total_cost / new_qty if new_qty > 0 else Decimal("0")
-            available_qty = position.available_quantity + qty
+            crud.update_position(
+                db,
+                position=position,
+                quantity=new_qty,
+                available_quantity=new_qty,  # T+0 available for now; T+1 logic can lock this
+                average_price=avg_price,
+                market_value=new_qty * px,
+            )
         else:
-            new_qty = position.quantity - qty
-            if new_qty < 0:
-                new_qty = Decimal("0")
-            available_qty = position.available_quantity - qty
-            if available_qty < 0:
-                available_qty = Decimal("0")
-            avg_price = position.average_price if new_qty > 0 else Decimal("0")
-
-        market_value = new_qty * px
-        crud.update_position(
-            db,
-            position=position,
-            quantity=new_qty,
-            available_quantity=available_qty,
-            average_price=avg_price,
-            market_value=market_value,
-        )
+            # Seller: consume frozen position, receive cash
+            crud.consume_frozen_position(db, account=order.account, symbol=order.symbol, quantity=qty)
+            crud.credit_balance(db, account=order.account, amount=fill_cost)

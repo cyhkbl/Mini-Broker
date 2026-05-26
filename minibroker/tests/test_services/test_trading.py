@@ -21,13 +21,27 @@ def db_session() -> Session:
         yield session
 
 
+def _fund_buyer(db: Session, account_id: str, balance: Decimal = Decimal("100000")) -> models.Account:
+    """Create a buyer account with available balance."""
+    acct = crud.create_account(db, account_id=account_id, name=f"Buyer {account_id}")
+    crud.update_account_balances(db, account=acct, available_balance=balance, total_equity=balance)
+    return acct
+
+
+def _fund_seller(db: Session, account_id: str, symbol: str, qty: Decimal) -> models.Account:
+    """Create a seller account with pre-existing position."""
+    acct = crud.create_account(db, account_id=account_id, name=f"Seller {account_id}")
+    pos = crud.ensure_position(db, account=acct, symbol=symbol)
+    crud.update_position(db, position=pos, quantity=qty, available_quantity=qty, average_price=Decimal("5"), market_value=qty * 5)
+    return acct
+
+
 def test_order_submission_and_execution(db_session: Session):
     matching_engine = MatchingEngine()
     service = TradingService(matching_engine=matching_engine)
 
-    # Create buyer and seller accounts
-    buyer = crud.create_account(db_session, account_id="buyer-1", name="Buyer One")
-    seller = crud.create_account(db_session, account_id="seller-1", name="Seller One")
+    buyer = _fund_buyer(db_session, "buyer-1")
+    seller = _fund_seller(db_session, "seller-1", "AAPL", Decimal("100"))
 
     # Submit resting sell order
     sell_payload = OrderCreate(
@@ -70,6 +84,20 @@ def test_order_submission_and_execution(db_session: Session):
     assert buyer_position.quantity == Decimal("30")
     assert buyer_position.average_price == Decimal("10")
 
+    # Seller should have received proceeds (30 * 10 = 300)
+    db_session.refresh(seller)
+    assert seller.available_balance == Decimal("300")
+
+    # Seller position: 100 total, 30 sold, 70 still resting (frozen)
+    seller_pos = crud.get_position(db_session, account=seller, symbol="AAPL")
+    assert seller_pos.quantity == Decimal("70")
+    assert seller_pos.available_quantity == Decimal("0")  # 70 frozen in resting order
+
+    # Buyer fully filled at $10: froze 330, consumed 300, released 30 → frozen 0
+    db_session.refresh(buyer)
+    assert buyer.frozen_balance == Decimal("0")
+    assert buyer.available_balance == Decimal("99700")  # 100000 - 300 (net cost)
+
     # Executions persisted for both sides
     all_execs = service.list_executions(db_session)
     assert len(all_execs) == 2
@@ -81,8 +109,8 @@ def test_cancel_removes_order_from_book(db_session: Session):
     matching_engine = MatchingEngine()
     service = TradingService(matching_engine=matching_engine)
 
-    seller = crud.create_account(db_session, account_id="seller-2", name="Seller Two")
-    buyer = crud.create_account(db_session, account_id="buyer-2", name="Buyer Two")
+    seller = _fund_seller(db_session, "seller-2", "XYZ", Decimal("100"))
+    buyer = _fund_buyer(db_session, "buyer-2")
 
     # Rest a sell order
     sell_payload = OrderCreate(
@@ -100,6 +128,11 @@ def test_cancel_removes_order_from_book(db_session: Session):
     cancelled = service.cancel_order(db_session, sell_order.order_id)
     assert cancelled.status == OrderStatus.CANCELLED.value
 
+    # Seller's position should be fully released
+    db_session.refresh(seller)
+    seller_pos = crud.get_position(db_session, account=seller, symbol="XYZ")
+    assert seller_pos.available_quantity == Decimal("100")
+
     # Submit a buy order that would have crossed the cancelled sell
     buy_payload = OrderCreate(
         account_id=buyer.account_id,
@@ -114,3 +147,40 @@ def test_cancel_removes_order_from_book(db_session: Session):
     # Should NOT match — the sell was cancelled
     assert buy_execs == []
     assert buy_order.status == OrderStatus.PENDING.value
+
+
+def test_insufficient_balance_rejects_buy(db_session: Session):
+    """Buy order with insufficient balance should be rejected."""
+
+    service = TradingService()
+    poor_buyer = crud.create_account(db_session, account_id="poor", name="Poor")
+    # available_balance defaults to 0
+
+    payload = OrderCreate(
+        account_id="poor",
+        symbol="AAPL",
+        side=OrderSide.BUY,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("100"),
+        price=Decimal("50"),
+    )
+    with pytest.raises(Exception, match="insufficient"):
+        service.submit_order(db_session, payload)
+
+
+def test_insufficient_position_rejects_sell(db_session: Session):
+    """Sell order without shares should be rejected."""
+
+    service = TradingService()
+    empty_seller = crud.create_account(db_session, account_id="empty", name="Empty")
+
+    payload = OrderCreate(
+        account_id="empty",
+        symbol="AAPL",
+        side=OrderSide.SELL,
+        order_type=OrderType.LIMIT,
+        quantity=Decimal("100"),
+        price=Decimal("50"),
+    )
+    with pytest.raises(Exception, match="insufficient"):
+        service.submit_order(db_session, payload)
