@@ -37,6 +37,8 @@ class TimeInForce(str, Enum):
 
     DAY = "day"
     GTC = "gtc"
+    IOC = "ioc"  # Immediate or Cancel: fill what's possible, cancel rest
+    FOK = "fok"  # Fill or Kill: fill completely or cancel entirely
 
 
 class OrderCreate(BaseModel):

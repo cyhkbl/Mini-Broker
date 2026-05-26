@@ -232,7 +232,16 @@ class MatchingEngine:
         price: Optional[Decimal],
         time_in_force: str,
     ) -> MatchingResult:
-        """Match an incoming order and optionally add residual to the book."""
+        """Match an incoming order and optionally add residual to the book.
+
+        Time-in-force handling:
+        - DAY/GTC: resting order added for unfilled quantity
+        - IOC (Immediate or Cancel): fill what's possible, cancel rest
+        - FOK (Fill or Kill): fill completely or cancel entirely
+        """
+
+        is_fok = time_in_force == "fok"
+        is_ioc = time_in_force == "ioc"
 
         with self._lock:
             book = self._book_for(symbol)
@@ -240,6 +249,14 @@ class MatchingEngine:
             executions: List[ExecutionRecord] = []
             taker_side = side
             now = datetime.now(timezone.utc)
+
+            # FOK pre-check: scan available liquidity without executing
+            if is_fok:
+                available = self._scan_available(book, side, order_type, price, quantity)
+                if available < quantity:
+                    # Not enough liquidity — cancel entire order
+                    logger.debug("fok_insufficient_liquidity", order_id=order_id, available=str(available), requested=str(quantity))
+                    return MatchingResult(executions=[], resting_order=None)
 
             while remaining > 0:
                 best_opposite = book.best_ask() if side == OrderSide.BUY else book.best_bid()
@@ -278,7 +295,8 @@ class MatchingEngine:
                         book.pop_best_bid()
 
         resting_order: Optional[BookOrder] = None
-        if remaining > 0 and order_type == OrderType.LIMIT:
+        # IOC/FOK: never rest unfilled quantity
+        if remaining > 0 and order_type == OrderType.LIMIT and not is_ioc and not is_fok:
             resting_order = BookOrder(
                 order_id=order_id,
                 account_id=account_id,
@@ -302,6 +320,34 @@ class MatchingEngine:
             execution_count=len(executions),
         )
         return MatchingResult(executions=executions, resting_order=resting_order)
+
+    def _scan_available(
+        self,
+        book: OrderBook,
+        side: OrderSide,
+        order_type: OrderType,
+        price: Optional[Decimal],
+        quantity: Decimal,
+    ) -> Decimal:
+        """Scan available liquidity without modifying the book (for FOK pre-check)."""
+
+        available = Decimal("0")
+        # Iterate through price levels
+        side_book = book.asks if side == OrderSide.BUY else book.bids
+        for p in list(side_book.prices):
+            if available >= quantity:
+                break
+            if order_type == OrderType.LIMIT and price is not None:
+                if side == OrderSide.BUY and price < p:
+                    break
+                if side == OrderSide.SELL and price > p:
+                    break
+            queue = side_book.levels.get(p, deque())
+            for order in queue:
+                available += order.remaining
+                if available >= quantity:
+                    break
+        return available
 
     def cancel_order(self, order_id: str) -> bool:
         """Cancel a resting order by ID. Returns True if found and removed."""
