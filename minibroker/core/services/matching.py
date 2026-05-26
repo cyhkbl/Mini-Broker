@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Deque, Dict, List, Optional, Tuple
 
@@ -25,7 +25,7 @@ class BookOrder:
     quantity: Decimal
     remaining: Decimal
     time_in_force: str
-    received_at: datetime = field(default_factory=datetime.utcnow)
+    received_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 @dataclass
@@ -171,7 +171,7 @@ class MatchingEngine:
         remaining = Decimal(quantity)
         executions: List[ExecutionRecord] = []
         taker_side = side
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
 
         while remaining > 0:
             best_opposite = book.best_ask() if side == OrderSide.BUY else book.best_bid()

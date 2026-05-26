@@ -2,7 +2,7 @@
 """SQLAlchemy models for the mini broker domain."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -25,6 +25,10 @@ from sqlalchemy.orm import declarative_base, relationship
 Base = declarative_base()
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 class Account(Base):
     """Brokerage account with balances and ownership metadata."""
 
@@ -37,8 +41,8 @@ class Account(Base):
     available_balance = Column(Numeric(20, 4), nullable=False, default=0)
     frozen_balance = Column(Numeric(20, 4), nullable=False, default=0)
     total_equity = Column(Numeric(20, 4), nullable=False, default=0)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=_utcnow, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
 
     positions = relationship("Position", back_populates="account", cascade="all, delete-orphan")
     orders = relationship("Order", back_populates="account", cascade="all, delete-orphan")
@@ -60,7 +64,7 @@ class Position(Base):
     available_quantity = Column(Numeric(20, 4), nullable=False, default=0)
     average_price = Column(Numeric(20, 4), nullable=False, default=0)
     market_value = Column(Numeric(20, 4), nullable=False, default=0)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
 
     account = relationship("Account", back_populates="positions")
 
@@ -91,8 +95,8 @@ class Order(Base):
     status = Column(String(16), nullable=False, default="pending")
     time_in_force = Column(String(8), nullable=False, default="day")  # day/gtc
     valid_until = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=_utcnow, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
 
     account = relationship("Account", back_populates="orders")
     executions = relationship("Execution", back_populates="order", cascade="all, delete-orphan")
@@ -116,7 +120,7 @@ class Execution(Base):
     side = Column(String(4), nullable=False)
     quantity = Column(Numeric(20, 4), nullable=False)
     price = Column(Numeric(20, 4), nullable=False)
-    executed_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    executed_at = Column(DateTime, default=_utcnow, nullable=False)
 
     order = relationship("Order", back_populates="executions")
     account = relationship("Account")
@@ -137,7 +141,7 @@ class CashFlow(Base):
     currency = Column(String(8), nullable=False, default="USD")
     description = Column(String(255), nullable=True)
     balance_after = Column(Numeric(20, 4), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=_utcnow, nullable=False)
 
     account = relationship("Account", back_populates="cash_flows")
 
@@ -160,8 +164,8 @@ class RiskRule(Base):
     price_deviation_limit = Column(Numeric(8, 4), nullable=True)
     trading_start_time = Column(Time, nullable=True)
     trading_end_time = Column(Time, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=_utcnow, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
 
 
 class RiskLimitUsage(Base):
@@ -178,8 +182,8 @@ class RiskLimitUsage(Base):
     limit_value = Column(Numeric(20, 4), nullable=True)
     used_value = Column(Numeric(20, 4), nullable=False, default=0)
     as_of_date = Column(Date, nullable=False, default=date.today)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=_utcnow, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
 
     account = relationship("Account")
 
@@ -198,8 +202,8 @@ class ReconciliationRecord(Base):
     net_trade_pnl = Column(Numeric(20, 4), nullable=False, default=0)
     is_balanced = Column(Boolean, nullable=False, default=False)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=_utcnow, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
 
     account = relationship("Account")
 

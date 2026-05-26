@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 
@@ -35,7 +35,7 @@ class RiskService:
         if not account:
             raise BrokerError(f"account {order.account_id} not found", status_code=404)
 
-        current_time = now or datetime.utcnow()
+        current_time = now or datetime.now(timezone.utc)
         rules = crud.list_risk_rules(db, enabled=True, limit=500)
         positions = {p.symbol: p for p in account.positions}  # eager if loaded
         trade_count_today = self._get_trade_count_today(account, current_time.date())
