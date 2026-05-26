@@ -16,6 +16,7 @@ from minibroker.core.models.trade import (
     OrderSummary,
     OrderType,
 )
+from minibroker.core.services.event_store import EventStore
 from minibroker.core.services.fee import FeeService
 from minibroker.core.services.matching import ExecutionRecord, MatchingEngine
 from minibroker.database import crud, models
@@ -30,9 +31,11 @@ class TradingService:
         self,
         matching_engine: Optional[MatchingEngine] = None,
         fee_service: Optional[FeeService] = None,
+        event_store: Optional[EventStore] = None,
     ) -> None:
         self.matching_engine = matching_engine or MatchingEngine()
         self.fee_service = fee_service or FeeService()
+        self.event_store = event_store or EventStore()
 
     def submit_order(self, db: Session, payload: OrderCreate) -> Tuple[models.Order, List[ExecutionSchema]]:
         """Validate account, freeze funds/position, match, and settle."""
@@ -75,6 +78,19 @@ class TradingService:
             status=OrderStatus.PENDING.value,
         )
 
+        # Emit order created event
+        self.event_store.append(
+            db,
+            order_id=order.order_id,
+            account_id=payload.account_id,
+            event_type="created",
+            symbol=payload.symbol,
+            side=payload.side.value,
+            quantity=str(qty),
+            price=str(price) if price else None,
+            status_after=OrderStatus.PENDING.value,
+        )
+
         # --- Phase 2: match ---
         result = self.matching_engine.submit_order(
             order_id=order.order_id,
@@ -112,6 +128,24 @@ class TradingService:
                 crud.release_position(db, account=account, symbol=payload.symbol, quantity=unfilled_qty)
 
         db.refresh(order)
+
+        # Emit fill event if any executions occurred
+        if result.executions:
+            self.event_store.append(
+                db,
+                order_id=order.order_id,
+                account_id=payload.account_id,
+                event_type="matched",
+                symbol=payload.symbol,
+                side=payload.side.value,
+                quantity=str(filled_qty),
+                price=str(result.executions[0].price),
+                filled_quantity=str(order.filled_quantity),
+                status_before=OrderStatus.PENDING.value,
+                status_after=order.status,
+                details={"execution_count": len(result.executions), "total_fees": str(total_fees)},
+            )
+
         executions_schema = [
             ExecutionSchema.model_validate(e, from_attributes=True) for e in execution_rows if e.order_id == order.id
         ]
@@ -138,8 +172,25 @@ class TradingService:
                     db, account=order.account, symbol=order.symbol, quantity=remaining
                 )
 
+        prev_status = order.status
         order = crud.update_order(db, order=order, status=OrderStatus.CANCELLED.value)
         self.matching_engine.cancel_order(order_id)
+
+        # Emit cancel event
+        self.event_store.append(
+            db,
+            order_id=order.order_id,
+            account_id=order.account.account_id,
+            event_type="cancelled",
+            symbol=order.symbol,
+            side=order.side,
+            quantity=str(order.quantity),
+            price=str(order.price) if order.price else None,
+            filled_quantity=str(order.filled_quantity),
+            status_before=prev_status,
+            status_after=OrderStatus.CANCELLED.value,
+            details={"remaining_cancelled": str(remaining)},
+        )
         return order
 
     def list_orders(

@@ -214,6 +214,27 @@ class ReconciliationRecord(Base):
     account = relationship("Account")
 
 
+class OrderEvent(Base):
+    """Immutable event log for order state transitions (event sourcing)."""
+
+    __tablename__ = "order_events"
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(String(36), unique=True, nullable=False, index=True)
+    order_id = Column(String(36), nullable=False, index=True)
+    account_id = Column(String(32), nullable=False, index=True)
+    event_type = Column(String(32), nullable=False)  # created/matched/cancelled/rejected
+    symbol = Column(String(16), nullable=False)
+    side = Column(String(4), nullable=False)
+    quantity = Column(String(32), nullable=False)
+    price = Column(String(32), nullable=True)
+    filled_quantity = Column(String(32), nullable=True)
+    status_before = Column(String(16), nullable=True)
+    status_after = Column(String(16), nullable=False)
+    details = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=_utcnow, nullable=False, index=True)
+
+
 __all__ = [
     "Account",
     "Position",
@@ -223,5 +244,6 @@ __all__ = [
     "RiskRule",
     "RiskLimitUsage",
     "ReconciliationRecord",
+    "OrderEvent",
     "Base",
 ]
