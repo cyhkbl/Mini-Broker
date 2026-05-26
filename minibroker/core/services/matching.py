@@ -1,12 +1,22 @@
-"""Simple FIFO price/time priority matching engine."""
+"""Simple FIFO price/time priority matching engine.
+
+IMPORTANT: The MatchingEngine maintains all order books in-process memory.
+It MUST run as a single instance (single worker). Running multiple uvicorn
+workers will create separate books per process, causing orders to never match
+across workers. Use ``--workers 1`` or deploy behind a single-process ASGI
+server.  For horizontal scaling, replace the in-memory book with a shared
+store (e.g. Redis Sorted Sets) via the OrderBookStore protocol.
+"""
 from __future__ import annotations
 
 import logging
+import threading
+from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Deque, Dict, List, Optional, Tuple
+from typing import Deque, Dict, List, Optional, Protocol, Tuple
 
 from minibroker.core.models.trade import OrderSide, OrderType
 
@@ -164,16 +174,50 @@ class OrderBook:
         return book.remove_by_id(order_id, price)
 
 
-class MatchingEngine:
-    """Simple in-memory matching engine suitable for unit tests and service integration."""
+class OrderBookStore(ABC):
+    """Abstract interface for order book persistence.
+
+    Implementations: InMemoryOrderBookStore (default), RedisOrderBookStore (future).
+    """
+
+    @abstractmethod
+    def get_or_create(self, symbol: str) -> OrderBook:
+        ...
+
+    @abstractmethod
+    def list_symbols(self) -> List[str]:
+        ...
+
+
+class InMemoryOrderBookStore(OrderBookStore):
+    """Default in-process order book store."""
 
     def __init__(self) -> None:
-        self.books: Dict[str, OrderBook] = {}
+        self._books: Dict[str, OrderBook] = {}
+
+    def get_or_create(self, symbol: str) -> OrderBook:
+        return self._books.setdefault(symbol, OrderBook(symbol))
+
+    def list_symbols(self) -> List[str]:
+        return list(self._books.keys())
+
+
+class MatchingEngine:
+    """In-memory matching engine with thread-safe order submission.
+
+    Uses a ``threading.Lock`` so it is safe to share across async tasks
+    within a single process.  It is NOT safe across processes — see module
+    docstring for details.
+    """
+
+    def __init__(self, store: Optional[OrderBookStore] = None) -> None:
+        self._store = store or InMemoryOrderBookStore()
+        self._lock = threading.Lock()
         # order_id → (symbol, side, price) for fast cancel lookup
         self._locations: Dict[str, Tuple[str, OrderSide, Decimal]] = {}
 
     def _book_for(self, symbol: str) -> OrderBook:
-        return self.books.setdefault(symbol, OrderBook(symbol))
+        return self._store.get_or_create(symbol)
 
     def submit_order(
         self,
@@ -189,47 +233,48 @@ class MatchingEngine:
     ) -> MatchingResult:
         """Match an incoming order and optionally add residual to the book."""
 
-        book = self._book_for(symbol)
-        remaining = Decimal(quantity)
-        executions: List[ExecutionRecord] = []
-        taker_side = side
-        now = datetime.now(timezone.utc)
+        with self._lock:
+            book = self._book_for(symbol)
+            remaining = Decimal(quantity)
+            executions: List[ExecutionRecord] = []
+            taker_side = side
+            now = datetime.now(timezone.utc)
 
-        while remaining > 0:
-            best_opposite = book.best_ask() if side == OrderSide.BUY else book.best_bid()
-            if not best_opposite:
-                break
-
-            # Price check: market crosses always; limit must be favorable.
-            if order_type == OrderType.LIMIT:
-                if side == OrderSide.BUY and price is not None and price < best_opposite.price:
-                    break
-                if side == OrderSide.SELL and price is not None and price > best_opposite.price:
+            while remaining > 0:
+                best_opposite = book.best_ask() if side == OrderSide.BUY else book.best_bid()
+                if not best_opposite:
                     break
 
-            match_qty = min(remaining, best_opposite.remaining)
-            execution_price = best_opposite.price
-            executions.append(
-                ExecutionRecord(
-                    buy_order_id=order_id if side == OrderSide.BUY else best_opposite.order_id,
-                    sell_order_id=order_id if side == OrderSide.SELL else best_opposite.order_id,
-                    symbol=symbol,
-                    price=execution_price,
-                    quantity=match_qty,
-                    executed_at=now,
-                    taker_side=taker_side,
+                # Price check: market crosses always; limit must be favorable.
+                if order_type == OrderType.LIMIT:
+                    if side == OrderSide.BUY and price is not None and price < best_opposite.price:
+                        break
+                    if side == OrderSide.SELL and price is not None and price > best_opposite.price:
+                        break
+
+                match_qty = min(remaining, best_opposite.remaining)
+                execution_price = best_opposite.price
+                executions.append(
+                    ExecutionRecord(
+                        buy_order_id=order_id if side == OrderSide.BUY else best_opposite.order_id,
+                        sell_order_id=order_id if side == OrderSide.SELL else best_opposite.order_id,
+                        symbol=symbol,
+                        price=execution_price,
+                        quantity=match_qty,
+                        executed_at=now,
+                        taker_side=taker_side,
+                    )
                 )
-            )
 
-            remaining -= match_qty
-            best_opposite.remaining -= match_qty
+                remaining -= match_qty
+                best_opposite.remaining -= match_qty
 
-            # Remove fully filled resting order.
-            if best_opposite.remaining <= 0:
-                if side == OrderSide.BUY:
-                    book.pop_best_ask()
-                else:
-                    book.pop_best_bid()
+                # Remove fully filled resting order.
+                if best_opposite.remaining <= 0:
+                    if side == OrderSide.BUY:
+                        book.pop_best_ask()
+                    else:
+                        book.pop_best_bid()
 
         resting_order: Optional[BookOrder] = None
         if remaining > 0 and order_type == OrderType.LIMIT:
@@ -260,9 +305,10 @@ class MatchingEngine:
     def cancel_order(self, order_id: str) -> bool:
         """Cancel a resting order by ID. Returns True if found and removed."""
 
-        loc = self._locations.pop(order_id, None)
-        if not loc:
-            return False
-        symbol, side, price = loc
-        book = self._book_for(symbol)
-        return book.cancel(order_id, side, price)
+        with self._lock:
+            loc = self._locations.pop(order_id, None)
+            if not loc:
+                return False
+            symbol, side, price = loc
+            book = self._book_for(symbol)
+            return book.cancel(order_id, side, price)

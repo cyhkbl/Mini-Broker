@@ -20,6 +20,7 @@ from minibroker.core.services import MatchingEngine, RiskService, TradingService
 
 router = APIRouter()
 
+# Singleton matching engine — must run with --workers 1 (see matching.py docstring).
 matching_engine = MatchingEngine()
 trading_service = TradingService(matching_engine=matching_engine)
 risk_service = RiskService()
