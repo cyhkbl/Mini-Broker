@@ -80,6 +80,11 @@ def test_trade_order_flow(client_with_db):
     assert len(buy_body["executions"]) == 1
     assert Decimal(buy_body["executions"][0]["price"]) == Decimal("10")
     assert Decimal(buy_body["executions"][0]["quantity"]) == Decimal("30")
+    # Verify fee fields present
+    assert "commission" in buy_body["executions"][0]
+    assert "stamp_tax" in buy_body["executions"][0]
+    assert "transfer_fee" in buy_body["executions"][0]
+    assert "net_amount" in buy_body["executions"][0]
 
     # Each side gets one execution; buyer sees only their side
     exec_resp = client.get("/api/v1/trade/executions", params={"account_id": "buyer-1"})

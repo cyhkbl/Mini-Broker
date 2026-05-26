@@ -120,6 +120,10 @@ class Execution(Base):
     side = Column(String(4), nullable=False)
     quantity = Column(Numeric(20, 4), nullable=False)
     price = Column(Numeric(20, 4), nullable=False)
+    commission = Column(Numeric(20, 4), nullable=False, default=0)
+    stamp_tax = Column(Numeric(20, 4), nullable=False, default=0)
+    transfer_fee = Column(Numeric(20, 4), nullable=False, default=0)
+    net_amount = Column(Numeric(20, 4), nullable=False, default=0)
     executed_at = Column(DateTime, default=_utcnow, nullable=False)
 
     order = relationship("Order", back_populates="executions")

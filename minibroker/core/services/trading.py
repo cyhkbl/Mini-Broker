@@ -16,6 +16,7 @@ from minibroker.core.models.trade import (
     OrderSummary,
     OrderType,
 )
+from minibroker.core.services.fee import FeeService
 from minibroker.core.services.matching import ExecutionRecord, MatchingEngine
 from minibroker.database import crud, models
 
@@ -25,8 +26,13 @@ logger = logging.getLogger(__name__)
 class TradingService:
     """Trading workflows integrating the matching engine with persistence."""
 
-    def __init__(self, matching_engine: Optional[MatchingEngine] = None) -> None:
+    def __init__(
+        self,
+        matching_engine: Optional[MatchingEngine] = None,
+        fee_service: Optional[FeeService] = None,
+    ) -> None:
         self.matching_engine = matching_engine or MatchingEngine()
+        self.fee_service = fee_service or FeeService()
 
     def submit_order(self, db: Session, payload: OrderCreate) -> Tuple[models.Order, List[ExecutionSchema]]:
         """Validate account, freeze funds/position, match, and settle."""
@@ -40,7 +46,9 @@ class TradingService:
 
         # --- Phase 1: freeze collateral before entering the matching engine ---
         if payload.side == OrderSide.BUY:
-            crud.freeze_balance(db, account=account, amount=qty * price)
+            # Freeze trade amount + estimated fees (commission + transfer fee)
+            estimated_fees = self.fee_service.calculate(OrderSide.BUY, qty, price)
+            crud.freeze_balance(db, account=account, amount=qty * price + estimated_fees.total)
         else:
             crud.freeze_position(db, account=account, symbol=payload.symbol, quantity=qty)
 
@@ -71,8 +79,11 @@ class TradingService:
 
         # --- Phase 3: settle executions ---
         execution_rows: List[models.Execution] = []
+        total_fees = Decimal("0")
         for exec_record in result.executions:
             execution_rows.extend(self._persist_execution_pair(db, exec_record))
+            fees = self.fee_service.calculate(payload.side, exec_record.quantity, exec_record.price)
+            total_fees += fees.total
 
         # --- Phase 4: release any remaining frozen amount ---
         filled_qty = sum(e.quantity for e in result.executions)
@@ -81,9 +92,9 @@ class TradingService:
 
         if payload.side == OrderSide.BUY:
             if result.resting_order is None and price > 0:
-                # Release difference between frozen (qty*limit) and consumed (fill_cost)
-                # This covers both unfilled qty and price improvement
-                release_amount = qty * price - total_fill_cost
+                # Frozen: qty*limit + estimated_fees. Consumed: fill_cost + actual_fees.
+                estimated_fees = self.fee_service.calculate(OrderSide.BUY, qty, price)
+                release_amount = (qty * price + estimated_fees.total) - (total_fill_cost + total_fees)
                 if release_amount > 0:
                     crud.release_balance(db, account=account, amount=release_amount)
         else:
@@ -178,6 +189,11 @@ class TradingService:
             if order is None:
                 logger.warning("execution references missing order %s", oid)
                 continue
+
+            fees = self.fee_service.calculate(side, exec_record.quantity, exec_record.price)
+            trade_amount = exec_record.quantity * exec_record.price
+            net_amount = trade_amount - fees.total if side == OrderSide.SELL else -(trade_amount + fees.total)
+
             execution_row = crud.create_execution(
                 db,
                 order=order,
@@ -186,13 +202,23 @@ class TradingService:
                 side=side.value,
                 quantity=exec_record.quantity,
                 price=exec_record.price,
+                commission=fees.commission,
+                stamp_tax=fees.stamp_tax,
+                transfer_fee=fees.transfer_fee,
+                net_amount=net_amount,
             )
             persisted.append(execution_row)
-            self._apply_fill(db, order, side, exec_record.quantity, exec_record.price)
+            self._apply_fill(db, order, side, exec_record.quantity, exec_record.price, fees)
         return persisted
 
     def _apply_fill(
-        self, db: Session, order: models.Order, side: OrderSide, quantity: Decimal, price: Decimal
+        self,
+        db: Session,
+        order: models.Order,
+        side: OrderSide,
+        quantity: Decimal,
+        price: Decimal,
+        fees,
     ) -> None:
         """Update order state, settle frozen collateral, and update positions."""
 
@@ -205,8 +231,8 @@ class TradingService:
         fill_cost = qty * px
 
         if side == OrderSide.BUY:
-            # Buyer: consume frozen cash, receive position
-            crud.consume_frozen_balance(db, account=order.account, amount=fill_cost)
+            # Buyer: consume frozen cash (trade + fees), receive position
+            crud.consume_frozen_balance(db, account=order.account, amount=fill_cost + fees.total)
             position = crud.ensure_position(db, account=order.account, symbol=order.symbol)
             total_cost = position.average_price * position.quantity + px * qty
             new_qty = position.quantity + qty
@@ -220,6 +246,6 @@ class TradingService:
                 market_value=new_qty * px,
             )
         else:
-            # Seller: consume frozen position, receive cash
+            # Seller: consume frozen position, receive cash minus fees
             crud.consume_frozen_position(db, account=order.account, symbol=order.symbol, quantity=qty)
-            crud.credit_balance(db, account=order.account, amount=fill_cost)
+            crud.credit_balance(db, account=order.account, amount=fill_cost - fees.total)

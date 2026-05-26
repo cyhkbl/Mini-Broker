@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from minibroker.core.models.trade import OrderCreate, OrderSide, OrderStatus, OrderType
-from minibroker.core.services import MatchingEngine, TradingService
+from minibroker.core.services import FeeService, MatchingEngine, TradingService
 from minibroker.database import crud, models
 
 
@@ -38,7 +38,8 @@ def _fund_seller(db: Session, account_id: str, symbol: str, qty: Decimal) -> mod
 
 def test_order_submission_and_execution(db_session: Session):
     matching_engine = MatchingEngine()
-    service = TradingService(matching_engine=matching_engine)
+    fee_service = FeeService()
+    service = TradingService(matching_engine=matching_engine, fee_service=fee_service)
 
     buyer = _fund_buyer(db_session, "buyer-1")
     seller = _fund_seller(db_session, "seller-1", "AAPL", Decimal("100"))
@@ -84,19 +85,22 @@ def test_order_submission_and_execution(db_session: Session):
     assert buyer_position.quantity == Decimal("30")
     assert buyer_position.average_price == Decimal("10")
 
-    # Seller should have received proceeds (30 * 10 = 300)
+    # Seller received proceeds minus fees: 300 - sell_fees
+    sell_fees = fee_service.calculate(OrderSide.SELL, Decimal("30"), Decimal("10"))
     db_session.refresh(seller)
-    assert seller.available_balance == Decimal("300")
+    assert seller.available_balance == Decimal("300") - sell_fees.total
 
     # Seller position: 100 total, 30 sold, 70 still resting (frozen)
     seller_pos = crud.get_position(db_session, account=seller, symbol="AAPL")
     assert seller_pos.quantity == Decimal("70")
     assert seller_pos.available_quantity == Decimal("0")  # 70 frozen in resting order
 
-    # Buyer fully filled at $10: froze 330, consumed 300, released 30 → frozen 0
+    # Buyer fully filled at $10: frozen is released, net cost = fill + buy_fees
+    buy_fees = fee_service.calculate(OrderSide.BUY, Decimal("30"), Decimal("10"))
     db_session.refresh(buyer)
     assert buyer.frozen_balance == Decimal("0")
-    assert buyer.available_balance == Decimal("99700")  # 100000 - 300 (net cost)
+    expected_buyer_balance = Decimal("100000") - Decimal("300") - buy_fees.total
+    assert buyer.available_balance == expected_buyer_balance
 
     # Executions persisted for both sides
     all_execs = service.list_executions(db_session)

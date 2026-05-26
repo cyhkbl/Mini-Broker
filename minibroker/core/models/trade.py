@@ -124,6 +124,10 @@ class Execution(BaseModel):
     side: OrderSide
     quantity: Decimal = Field(..., gt=0)
     price: Decimal = Field(..., gt=0)
+    commission: Decimal = Decimal("0")
+    stamp_tax: Decimal = Decimal("0")
+    transfer_fee: Decimal = Decimal("0")
+    net_amount: Decimal = Decimal("0")
     executed_at: datetime
 
     @model_validator(mode="before")
@@ -139,6 +143,10 @@ class Execution(BaseModel):
             "side": data.side,
             "quantity": data.quantity,
             "price": data.price,
+            "commission": data.commission,
+            "stamp_tax": data.stamp_tax,
+            "transfer_fee": data.transfer_fee,
+            "net_amount": data.net_amount,
             "executed_at": data.executed_at,
         }
 

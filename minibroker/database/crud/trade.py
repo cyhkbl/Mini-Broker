@@ -103,6 +103,10 @@ def create_execution(
     side: str,
     quantity: Decimal,
     price: Decimal,
+    commission: Decimal = Decimal("0"),
+    stamp_tax: Decimal = Decimal("0"),
+    transfer_fee: Decimal = Decimal("0"),
+    net_amount: Decimal = Decimal("0"),
     execution_id: Optional[str] = None,
 ) -> models.Execution:
     """Insert a new execution fill for an order."""
@@ -115,6 +119,10 @@ def create_execution(
         side=side,
         quantity=quantity,
         price=price,
+        commission=commission,
+        stamp_tax=stamp_tax,
+        transfer_fee=transfer_fee,
+        net_amount=net_amount,
     )
     db.add(exec_row)
     db.commit()
