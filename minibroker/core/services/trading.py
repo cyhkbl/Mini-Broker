@@ -298,11 +298,12 @@ class TradingService:
             total_cost = position.average_price * position.quantity + px * qty
             new_qty = position.quantity + qty
             avg_price = total_cost / new_qty if new_qty > 0 else Decimal("0")
+            # T+1: increase total quantity but NOT available_quantity.
+            # Bought shares become available after end-of-day settlement.
             crud.update_position(
                 db,
                 position=position,
                 quantity=new_qty,
-                available_quantity=new_qty,  # T+0 available for now; T+1 logic can lock this
                 average_price=avg_price,
                 market_value=new_qty * px,
             )
