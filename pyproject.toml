@@ -1,0 +1,18 @@
+[project]
+name = "mini-broker"
+version = "0.1.0"
+description = "A minimal stock broker simulation with matching engine"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["minibroker"]
+
+[tool.pytest.ini_options]
+testpaths = ["minibroker/tests"]
