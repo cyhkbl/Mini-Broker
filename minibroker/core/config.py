@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     version: str = "0.1.0"
     database_url: str = "sqlite:///./minibroker.db"
     environment: str = "development"
+    secret_key: str = "dev-secret-change-in-production"
 
 
 @lru_cache()

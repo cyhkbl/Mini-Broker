@@ -3,10 +3,13 @@ import uuid
 
 import structlog
 from fastapi import FastAPI, Request
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from minibroker.api import api_router
 from minibroker.core.config import get_settings
+from minibroker.core.rate_limit import limiter
 from minibroker.utils.logger import configure_logging
 
 
@@ -30,6 +33,8 @@ def create_app() -> FastAPI:
         version=settings.version,
         description="Mini broker simulation service.",
     )
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.add_middleware(TraceIDMiddleware)
     app.include_router(api_router)
     return app
