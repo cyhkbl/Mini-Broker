@@ -6,3 +6,4 @@ pydantic-settings>=2.0.1
 alembic>=1.13.0
 pytest>=7.4.0
 httpx>=0.25.0
+sortedcontainers>=2.4.0

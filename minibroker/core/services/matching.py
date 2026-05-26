@@ -9,6 +9,7 @@ store (e.g. Redis Sorted Sets) via the OrderBookStore protocol.
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import threading
 from abc import ABC, abstractmethod
@@ -18,7 +19,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Deque, Dict, List, Optional, Protocol, Tuple
 
+from sortedcontainers import SortedList
+
 from minibroker.core.models.trade import OrderSide, OrderType
+
+_seq = itertools.count()
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +40,7 @@ class BookOrder:
     quantity: Decimal
     remaining: Decimal
     time_in_force: str
+    seq: int = field(default_factory=lambda: next(_seq))
     received_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -65,18 +71,16 @@ class _SideBook:
     def __init__(self, ascending: bool) -> None:
         self.ascending = ascending  # asks are ascending, bids descending
         self.levels: Dict[Decimal, Deque[BookOrder]] = {}
-        self.prices: List[Decimal] = []
-
-    def _sort_prices(self) -> None:
-        self.prices.sort(reverse=not self.ascending)
+        # SortedList maintains O(log n) insertion order for prices.
+        # For asks: ascending (best = lowest). For bids: descending (best = highest).
+        self.prices = SortedList()
 
     def add(self, order: BookOrder) -> None:
-        """Insert order at its price level."""
+        """Insert order at its price level. O(log n) via SortedList."""
 
         if order.price not in self.levels:
             self.levels[order.price] = deque()
-            self.prices.append(order.price)
-            self._sort_prices()
+            self.prices.add(order.price)
         self.levels[order.price].append(order)
 
     def best(self) -> Optional[BookOrder]:
@@ -84,7 +88,7 @@ class _SideBook:
 
         if not self.prices:
             return None
-        best_price = self.prices[0]
+        best_price = self.prices[-1] if not self.ascending else self.prices[0]
         queue = self.levels[best_price]
         if not queue:
             self._remove_level(best_price)
@@ -96,7 +100,7 @@ class _SideBook:
 
         if not self.prices:
             return None
-        best_price = self.prices[0]
+        best_price = self.prices[-1] if not self.ascending else self.prices[0]
         queue = self.levels[best_price]
         if not queue:
             self._remove_level(best_price)
@@ -124,10 +128,7 @@ class _SideBook:
         """Remove an empty price level."""
 
         self.levels.pop(price, None)
-        try:
-            self.prices.remove(price)
-        except ValueError:
-            pass
+        self.prices.discard(price)
 
     def __len__(self) -> int:  # pragma: no cover - utility
         return sum(len(q) for q in self.levels.values())
