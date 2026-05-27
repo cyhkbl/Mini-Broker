@@ -1,6 +1,8 @@
-# Mini Broker
+# Meridian
 
-A production-style miniature brokerage simulation built with FastAPI, SQLAlchemy, and Pydantic V2. Implements a complete order lifecycle: capture, risk checks, matching, fee calculation, settlement, and reconciliation.
+A production-style A-share market broker engine built with FastAPI, SQLAlchemy, and Pydantic V2. Implements the complete order lifecycle: capture, risk checks, matching, fee calculation, T+1 settlement, and reconciliation.
+
+> **Meridian** — 精准定位，如同子午线划分时区，每一笔交易都在正确的时刻发生。
 
 ## Architecture
 
@@ -38,36 +40,32 @@ graph TB
 - **FIFO Price-Time Priority Matching** with O(log n) price level insertion via `sortedcontainers`
 - **Order Types**: Limit, Market
 - **Time in Force**: Day, GTC, IOC (Immediate or Cancel), FOK (Fill or Kill)
+- **ClOrdID / Idempotency**: Safe retries with client order IDs
 - **Thread-safe** with `threading.Lock` (single-process constraint documented)
-- **OrderBookStore ABC** for future Redis-backed horizontal scaling
+- **OrderBookStore ABC** for Redis-backed horizontal scaling
 
-### Fee Model (A-Share Market Rules)
-- **Commission**: 0.025% (min 5 CNY), both sides
-- **Stamp Tax**: 0.05%, sell-side only
-- **Transfer Fee**: 0.001%, both sides
+### A-Share Market Features
+- **Fee Model**: Commission 0.025% (min 5 CNY), Stamp Tax 0.05% (sell-only), Transfer Fee 0.001%
+- **Price Limits (涨跌停板)**: Main board ±10%, ChiNext/STAR ±20%, ST ±5%
+- **Call Auction (集合竞价)**: Opening/closing price determination with volume maximization
+- **T+1 Settlement**: Bought shares unavailable until next trading day
 
 ### Risk Management
-- Per-symbol position limits
-- Total position limits
-- Daily trade count limits
-- Price deviation checks
-- Trading window enforcement
+- Per-symbol position limits, total position limits, daily trade count limits
+- Price deviation checks, trading window enforcement
+- **Risk Rule DSL**: Compile expressions like `order.quantity > 1000` into runtime checks
 
-### Settlement Flow
-```
-Freeze → Match → Settle → Release
-   │         │        │        │
-   │         │        │        └─ Release unfilled frozen amount
-   │         │        └─ Deduct fees, update positions
-   │         └─ FIFO matching engine
-   └─ Freeze balance (buy) or position (sell)
-```
+### Advanced Features
+- **FIX 4.4 Gateway**: NewOrderSingle (D), ExecutionReport (8), OrderCancelRequest (F)
+- **Algorithmic Orders**: TWAP (time-weighted) and VWAP (volume-weighted) order splitting
+- **Event Sourcing**: Append-only order lifecycle audit trail
+- **Backtest Framework**: Replay orders from CSV, calculate P&L and max drawdown
+- **Mock Market Data Feed**: Random walk price generator with L1 quote cache
 
-### Operational Endpoints
-- `GET /healthz` - Liveness probe
-- `GET /readyz` - Readiness probe
-- `GET /metrics` - Prometheus metrics
-- `POST /auth/token` - JWT token generation
+### Observability
+- **Structured Logging**: structlog with JSON/console renderers + trace_id middleware
+- **Prometheus Metrics**: Order counters, execution histograms, fee collection
+- **Health Endpoints**: `/healthz`, `/readyz`, `/metrics`
 
 ## Tech Stack
 
@@ -79,11 +77,15 @@ Freeze → Match → Settle → Release
 | Matching | Custom FIFO engine with SortedList |
 | Auth | JWT (python-jose) |
 | Rate Limiting | slowapi |
-| Logging | structlog (JSON/console) |
+| Logging | structlog (JSON/console) + trace_id |
 | Metrics | prometheus-client |
+| FIX Protocol | Custom FIX 4.4 gateway |
+| Event Bus | Kafka (pluggable) |
+| Order Book Store | In-memory / Redis (pluggable) |
 | Testing | pytest + Hypothesis + pytest-benchmark |
 | Linting | ruff |
 | CI | GitHub Actions |
+| Deployment | Docker + docker-compose |
 
 ## Quickstart
 
@@ -114,8 +116,12 @@ pytest minibroker/tests/test_services/test_properties.py -v
 ## Docker
 
 ```bash
-docker build -t mini-broker .
-docker run -p 8000:8000 mini-broker
+# Single container
+docker build -t meridian .
+docker run -p 8000:8000 meridian
+
+# Full stack (app + Redis + Kafka)
+docker-compose up -d
 ```
 
 **Important**: The matching engine is an in-memory singleton. Use `--workers 1` (already set in Dockerfile).

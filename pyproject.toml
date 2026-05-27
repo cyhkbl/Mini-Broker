@@ -1,7 +1,7 @@
 [project]
-name = "mini-broker"
+name = "meridian"
 version = "0.1.0"
-description = "A minimal stock broker simulation with matching engine"
+description = "Meridian — A-share market broker engine with matching, settlement, and risk management"
 requires-python = ">=3.11"
 
 [tool.ruff]
